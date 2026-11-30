@@ -6,6 +6,8 @@ import os
 import torch
 import argparse
 import numpy as np
+import json
+import time
 
 from models import FMLPRecModel
 from trainers import FMLPRecTrainer
@@ -18,6 +20,8 @@ def main():
     parser.add_argument("--data_name", default="Beauty", type=str)
     parser.add_argument("--do_eval", action="store_true")
     parser.add_argument("--load_model", default=None, type=str)
+    parser.add_argument("--result_file", help="Write precise metrics and epoch timing as JSON")
+    parser.add_argument("--validation_only", action="store_true", help="Tune without evaluating the test set")
 
     # model args
     parser.add_argument("--model_name", default="FMLPRec", type=str)
@@ -48,6 +52,12 @@ def main():
     parser.add_argument("--variance", default=5, type=float)
 
     args = parser.parse_args()
+    if args.epochs < 1 or args.patience < 1:
+        parser.error("epochs and patience must be positive")
+    if args.do_eval and args.load_model is None:
+        parser.error("--do_eval requires --load_model")
+    if args.validation_only and args.do_eval:
+        parser.error("--validation_only cannot be used with --do_eval")
 
     set_seed(args.seed)
     check_path(args.output_dir)
@@ -81,6 +91,10 @@ def main():
     if args.full_sort:
         args.valid_rating_matrix, args.test_rating_matrix = get_rating_matrix(args.data_name, seq_dic, max_item)
 
+    epoch_times = []
+    best_epoch = None
+    best_validation = None
+    test_metrics = None
     if args.do_eval:
         if args.load_model is None:
             print(f"No model input!")
@@ -90,22 +104,56 @@ def main():
             trainer.load(args.checkpoint_path)
             print(f"Load model from {args.checkpoint_path} for test!")
             scores, result_info = trainer.test(0, full_sort=args.full_sort)
+            test_metrics = trainer.last_metrics.copy()
 
     else:
         early_stopping = EarlyStopping(args.checkpoint_path, patience=args.patience, verbose=True)
         for epoch in range(args.epochs):
+            if args.cuda_condition:
+                torch.cuda.synchronize()
+            start = time.perf_counter()
             trainer.train(epoch)
+            if args.cuda_condition:
+                torch.cuda.synchronize()
+            epoch_times.append(time.perf_counter() - start)
             scores, _ = trainer.valid(epoch, full_sort=args.full_sort)
             # evaluate on MRR
+            if best_validation is None or trainer.last_metrics['MRR'] > best_validation['MRR']:
+                best_validation = trainer.last_metrics.copy()
+                best_epoch = epoch
             early_stopping(np.array(scores[-1:]), trainer.model)
             if early_stopping.early_stop:
                 print("Early stopping")
                 break
 
-        print("---------------Sample 99 results---------------")
+        print("---------------Best validation checkpoint---------------")
         # load the best model
         trainer.model.load_state_dict(torch.load(args.checkpoint_path, map_location=trainer.device))
-        scores, result_info = trainer.test(0, full_sort=args.full_sort)
+        if args.validation_only:
+            result_info = str(best_validation)
+        else:
+            scores, result_info = trainer.test(0, full_sort=args.full_sort)
+            test_metrics = trainer.last_metrics.copy()
+
+    if args.result_file:
+        result = {
+            'protocol': 'full_sort' if args.full_sort else 'sampled99',
+            'validation': best_validation, 'test': test_metrics,
+            'best_epoch': best_epoch, 'epochs_trained': len(epoch_times),
+            'epoch_time': float(np.mean(epoch_times)) if epoch_times else None,
+            'epoch_times': epoch_times, 'checkpoint': os.path.abspath(args.checkpoint_path),
+            'seed': args.seed, 'device': str(trainer.device), 'torch_version': torch.__version__,
+            'device_name': torch.cuda.get_device_name(0) if args.cuda_condition else 'CPU',
+            'dataset': args.data_name, 'model': args.model_name,
+            'config': {name: getattr(args, name) for name in
+                       ('hidden_size', 'num_hidden_layers', 'max_seq_length', 'lr',
+                        'batch_size', 'epochs', 'patience')},
+        }
+        result_dir = os.path.dirname(os.path.abspath(args.result_file))
+        os.makedirs(result_dir, exist_ok=True)
+        with open(args.result_file + '.tmp', 'w') as f:
+            json.dump(result, f, indent=2, allow_nan=False)
+        os.replace(args.result_file + '.tmp', args.result_file)
 
     print(args_str)
     print(result_info)
@@ -113,4 +161,5 @@ def main():
         f.write(args_str + '\n')
         f.write(result_info + '\n')
 
-main()
+if __name__ == '__main__':
+    main()

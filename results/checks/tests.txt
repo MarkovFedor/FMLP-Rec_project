@@ -1,0 +1,14 @@
+test_csv_keeps_sampled_and_full_separate (test_stage2.ExperimentTests.test_csv_keeps_sampled_and_full_separate) ... ok
+test_dry_run_covers_all_sweeps_without_creating_results (test_stage2.ExperimentTests.test_dry_run_covers_all_sweeps_without_creating_results) ... ok
+test_final_refuses_pending_configs (test_stage2.ExperimentTests.test_final_refuses_pending_configs) ... ok
+test_grid_exactly_covers_plan (test_stage2.ExperimentTests.test_grid_exactly_covers_plan) ... ok
+test_reference_can_resume_when_other_dataset_becomes_available (test_stage2.ExperimentTests.test_reference_can_resume_when_other_dataset_becomes_available) ... baseline: FMLPRec Beauty h64-l2-n50-lr0.001-s42
+ok
+test_selection_uses_validation_and_requires_complete_grid (test_stage2.ExperimentTests.test_selection_uses_validation_and_requires_complete_grid) ... ok
+test_full_ranking_excludes_padding_and_seen_even_with_negative_scores (test_stage2.TrainingIntegrationTests.test_full_ranking_excludes_padding_and_seen_even_with_negative_scores) ... ok
+test_train_validate_only_then_sampled_and_full_evaluate (test_stage2.TrainingIntegrationTests.test_train_validate_only_then_sampled_and_full_evaluate) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 38.017s
+
+OK

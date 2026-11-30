@@ -1,0 +1,31 @@
+{
+  "protocol": "sampled99",
+  "validation": {
+    "HIT@1": 0.08719760318383044,
+    "NDCG@1": 0.08719760318383044,
+    "HIT@5": 0.2551536019317623,
+    "NDCG@5": 0.17166482483779558,
+    "HIT@10": 0.365156732102133,
+    "NDCG@10": 0.20718420230777262,
+    "MRR": 0.17849274773414112
+  },
+  "test": {
+    "HIT@1": 0.06609131154138533,
+    "NDCG@1": 0.06609131154138533,
+    "HIT@5": 0.2068148280642132,
+    "NDCG@5": 0.13697548923992103,
+    "HIT@10": 0.3038948262755444,
+    "NDCG@10": 0.16828420884399284,
+    "MRR": 0.14725664399554342
+  },
+  "best_epoch": 0,
+  "epochs_trained": 1,
+  "epoch_time": 327.1541307110001,
+  "epoch_times": [
+    327.1541307110001
+  ],
+  "checkpoint": "/home/fedor/Downloads/know-base/FMLP-Rec_project/output/stage-2-check/Beauty/FMLPRec-Beauty-Nov-30-2026_19-15-14.pt",
+  "seed": 42,
+  "device": "cpu",
+  "torch_version": "2.15.0+cpu"
+}

@@ -1,0 +1,21 @@
+{
+  "protocol": "sampled99",
+  "validation": null,
+  "test": {
+    "HIT@1": 0.19433886330098823,
+    "NDCG@1": 0.19433886330098823,
+    "HIT@5": 0.397442203639941,
+    "NDCG@5": 0.3010838036726668,
+    "HIT@10": 0.49318070026382865,
+    "NDCG@10": 0.33196757327196824,
+    "MRR": 0.2989032170443425
+  },
+  "best_epoch": null,
+  "epochs_trained": 0,
+  "epoch_time": null,
+  "epoch_times": [],
+  "checkpoint": "/home/fedor/Downloads/know-base/FMLP-Rec_project/output/FMLPRec-Beauty-4eval.pt",
+  "seed": 42,
+  "device": "cpu",
+  "torch_version": "2.15.0+cpu"
+}

@@ -9,6 +9,20 @@ import numpy as np
 from torch.optim import Adam
 from utils import recall_at_k, ndcg_k, get_metric
 
+
+def full_sort_ranks(scores, seen, answers):
+    """Zero-based rank among unseen real items; ties use ascending item id."""
+    scores = scores.copy()
+    rows = np.arange(len(scores))
+    targets = scores[rows, answers].copy()
+    scores[seen] = -np.inf
+    scores[:, 0] = -np.inf
+    # A repeated held-out item must remain a candidate.
+    scores[rows, answers] = targets
+    ids = np.arange(scores.shape[1])
+    return ((scores > targets[:, None]) |
+            ((scores == targets[:, None]) & (ids < answers[:, None]))).sum(axis=1)
+
 class Trainer:
     def __init__(self, model, train_dataloader,
                  eval_dataloader,
@@ -50,10 +64,16 @@ class Trainer:
         raise NotImplementedError
 
     def get_sample_scores(self, epoch, pred_list):
-        pred_list = (-pred_list).argsort().argsort()[:, 0]
+        pred_list = (-pred_list).argsort(kind='stable').argsort(kind='stable')[:, 0]
+        return self.get_rank_scores(epoch, pred_list)
+
+    def get_rank_scores(self, epoch, pred_list):
         HIT_1, NDCG_1, MRR = get_metric(pred_list, 1)
         HIT_5, NDCG_5, MRR = get_metric(pred_list, 5)
         HIT_10, NDCG_10, MRR = get_metric(pred_list, 10)
+        self.last_metrics = dict(zip(
+            ['HIT@1', 'NDCG@1', 'HIT@5', 'NDCG@5', 'HIT@10', 'NDCG@10', 'MRR'],
+            map(float, [HIT_1, NDCG_1, HIT_5, NDCG_5, HIT_10, NDCG_10, MRR])))
         post_fix = {
             "Epoch": epoch,
             "HIT@1": '{:.4f}'.format(HIT_1), "NDCG@1": '{:.4f}'.format(NDCG_1),
@@ -141,7 +161,29 @@ class FMLPRecTrainer(Trainer):
             test_dataloader, args
         )
 
+    @torch.no_grad()
+    def evaluate(self, epoch, dataloader, full_sort):
+        self.model.eval()
+        predictions = []
+        for batch in dataloader:
+            user_ids, input_ids, answers, _, negatives = (t.to(self.device) for t in batch)
+            output = self.model(input_ids)[:, -1, :]
+            if full_sort:
+                scores = self.predict_full(output).cpu().numpy()
+                seen = self.args.train_matrix[user_ids.cpu().numpy()].toarray() > 0
+                predictions.append(full_sort_ranks(scores, seen, answers.cpu().numpy()))
+            else:
+                candidates = torch.cat((answers.unsqueeze(-1), negatives), -1)
+                predictions.append(self.predict_sample(output, candidates).cpu().numpy())
+        predictions = np.concatenate(predictions)
+        if full_sort:
+            return self.get_rank_scores(epoch, predictions)
+        return self.get_sample_scores(epoch, predictions)
+
     def iteration(self, epoch, dataloader, full_sort=False, train=True):
+
+        if not train:
+            return self.evaluate(epoch, dataloader, full_sort)
 
         str_code = "train" if train else "test"
 
@@ -179,58 +221,3 @@ class FMLPRecTrainer(Trainer):
 
             with open(self.args.log_file, 'a') as f:
                 f.write(str(post_fix) + '\n')
-
-        else:
-            self.model.eval()
-
-            pred_list = None
-
-            if full_sort:
-                answer_list = None
-                for i, batch in rec_data_iter:
-                    # 0. batch_data will be sent into the device(GPU or cpu)
-                    batch = tuple(t.to(self.device) for t in batch)
-                    user_ids, input_ids, answers, _, neg_answer = batch
-                    recommend_output = self.model(input_ids)
-                    recommend_output = recommend_output[:, -1, :]# 推荐的结果
-                    
-                    rating_pred = self.predict_full(recommend_output)
-                    rating_pred = rating_pred.cpu().data.numpy().copy()
-                    batch_user_index = user_ids.cpu().numpy()
-                    rating_pred[self.args.train_matrix[batch_user_index].toarray() > 0] = 0
-                    # reference: https://stackoverflow.com/a/23734295, https://stackoverflow.com/a/20104162
-                    # argpartition 时间复杂度O(n)  argsort O(nlogn) 只会做
-                    # 加负号"-"表示取大的值
-                    ind = np.argpartition(rating_pred, -20)[:, -20:]
-                    # 根据返回的下标 从对应维度分别取对应的值 得到每行topk的子表
-                    arr_ind = rating_pred[np.arange(len(rating_pred))[:, None], ind]
-                    # 对子表进行排序 得到从大到小的顺序
-                    arr_ind_argsort = np.argsort(arr_ind)[np.arange(len(rating_pred)), ::-1]
-                    # 再取一次 从ind中取回 原来的下标
-                    batch_pred_list = ind[np.arange(len(rating_pred))[:, None], arr_ind_argsort]
-
-                    if i == 0:
-                        pred_list = batch_pred_list
-                        answer_list = answers.cpu().data.numpy()
-                    else:
-                        pred_list = np.append(pred_list, batch_pred_list, axis=0)
-                        answer_list = np.append(answer_list, answers.cpu().data.numpy(), axis=0)
-                return self.get_full_sort_score(epoch, answer_list, pred_list)
-
-            else:
-                for i, batch in rec_data_iter:
-                    # 0. batch_data will be sent into the device(GPU or cpu)
-                    batch = tuple(t.to(self.device) for t in batch)
-                    user_ids, input_ids, answers, _, sample_negs = batch
-                    recommend_output = self.model(input_ids)
-                    test_neg_items = torch.cat((answers.unsqueeze(-1), sample_negs), -1)
-                    recommend_output = recommend_output[:, -1, :]
-
-                    test_logits = self.predict_sample(recommend_output, test_neg_items)
-                    test_logits = test_logits.cpu().detach().numpy().copy()
-                    if i == 0:
-                        pred_list = test_logits
-                    else:
-                        pred_list = np.append(pred_list, test_logits, axis=0)
-
-                return self.get_sample_scores(epoch, pred_list)
